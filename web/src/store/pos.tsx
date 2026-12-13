@@ -16,6 +16,7 @@ import {
   getStoredUser,
   getToken,
   login as loginRequest,
+  SESSION_EXPIRED_EVENT,
   storeSession,
   updateTableStatus,
 } from "../lib/api";
@@ -90,6 +91,14 @@ export function PosProvider({ children }: { children: ReactNode }) {
     setTableId(null);
     setLastReceipt(null);
   }, []);
+
+  useEffect(() => {
+    function handleExpired() {
+      logout();
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+  }, [logout]);
 
   const login = useCallback(async (email: string, password: string) => {
     const session = await loginRequest(email, password);

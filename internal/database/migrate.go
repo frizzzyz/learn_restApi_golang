@@ -12,8 +12,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// advisory lock yang sama dipakai semua proses migrasi, supaya dua proses
-// tidak menjalankan file yang sama bersamaan.
+// migrationLockID dipakai semua proses migrasi supaya dua proses tidak
+// menjalankan file yang sama bersamaan.
 const migrationLockID int64 = 731208001
 
 // Migrate menjalankan file .sql yang belum tercatat di schema_migrations.

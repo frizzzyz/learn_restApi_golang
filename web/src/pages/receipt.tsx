@@ -19,12 +19,14 @@ function logLabel(action: string): string {
 export function ReceiptPage() {
   const { lastReceipt } = usePos();
   const [history, setHistory] = useState<Sale[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState("");
   const [selected, setSelected] = useState<SaleDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
 
   const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
     setHistoryError("");
     try {
       const page = await fetchSales(10);
@@ -33,6 +35,8 @@ export function ReceiptPage() {
       setHistoryError(
         error instanceof ApiError ? error.message : "Riwayat gagal dimuat.",
       );
+    } finally {
+      setHistoryLoading(false);
     }
   }, []);
 
@@ -152,7 +156,9 @@ export function ReceiptPage() {
             detail="Tersimpan permanen, tidak bisa dihapus"
           />
 
-          {historyError ? (
+          {historyLoading ? (
+            <p className="hint">Memuat riwayat transaksi...</p>
+          ) : historyError ? (
             <EmptyState
               title="Riwayat gagal dimuat"
               description={historyError}

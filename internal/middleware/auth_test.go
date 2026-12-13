@@ -28,6 +28,8 @@ func (f *fakeUserRepo) Create(context.Context, *model.User) error { return nil }
 
 func (f *fakeUserRepo) UpdateStatus(context.Context, *model.User) error { return nil }
 
+func (f *fakeUserRepo) UpdatePassword(context.Context, *model.User) error { return nil }
+
 func (f *fakeUserRepo) CountActiveOwnersExcept(context.Context, uint64) (int64, error) {
 	return 0, nil
 }

@@ -82,8 +82,8 @@ func Register(r *gin.Engine, db *gorm.DB, tokens *security.TokenManager) {
 		authenticated.GET("/reports/summary", saleHandler.Summary)
 	}
 
-	// Kategori dan produk hanya diubah owner/admin. Cashier tetap bisa
-	// membaca katalog untuk kebutuhan transaksi.
+	// Katalog dan status meja hanya diubah owner/admin. Cashier tetap bisa
+	// membaca katalog dan daftar meja untuk kebutuhan transaksi.
 	adminOnly := authenticated.Group("")
 	adminOnly.Use(middleware.RequireRole(model.RoleOwner, model.RoleAdmin))
 	{

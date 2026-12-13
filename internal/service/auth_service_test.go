@@ -37,6 +37,8 @@ func (f *fakeUserRepo) UpdateStatus(_ context.Context, u *model.User) error {
 	return f.updateStatus(u)
 }
 
+func (f *fakeUserRepo) UpdatePassword(context.Context, *model.User) error { return nil }
+
 func (f *fakeUserRepo) CountActiveOwnersExcept(_ context.Context, id uint64) (int64, error) {
 	if f.countOwners == nil {
 		return 0, nil

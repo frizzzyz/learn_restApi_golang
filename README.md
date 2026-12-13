@@ -2,8 +2,8 @@
 
 Fondasi proyek mengikuti `PRD_POS_REST_API_Golang_Gin_PostgreSQL.md`. Fase 1
 sampai 7 sudah jalan: server, PostgreSQL, migrasi, CRUD kategori dan produk,
-login JWT, pembatasan role, checkout tunai, riwayat transaksi, dan ringkasan
-dashboard.
+login JWT, pembatasan role, checkout tunai, riwayat transaksi, ringkasan
+dashboard, dan pengaturan status meja manual.
 
 ## Yang sudah ada
 
@@ -20,10 +20,12 @@ dashboard.
 - Checkout tunai menyimpan header, item, pembayaran, dan audit log dalam satu transaksi database.
 - Riwayat transaksi tidak punya endpoint hapus; nomor invoice memakai sequence agar unik saat checkout bersamaan.
 - Ringkasan dashboard menghitung penjualan sungguhan per hari, produk terlaris, dan transaksi terbaru.
+- Tabel meja menyimpan status manual `available`, `booked`, `maintenance`, dan `billed`; status tidak berubah otomatis dari transaksi.
 - Stok produk dihapus dari skema, API, dan tampilan. Produk selalu bisa dipesan; pengaturan stok dilakukan di luar aplikasi.
 - `docker-compose.yml` untuk PostgreSQL 18.
 - Graceful shutdown.
-- Frontend kasir React + Vite di `web/`: login ke API, katalog dari database, keranjang, pembayaran tunai, struk, dan riwayat dengan log.
+- Frontend kasir React + Vite di `web/`: login ke API, katalog dari database, meja dari database, keranjang, pembayaran tunai, struk, dan riwayat dengan log.
+- Lapisan keamanan API: security header, batas body, rate limit login dan API, timeout HTTP server, serta rate limit memakai IP koneksi langsung.
 
 ## Struktur
 
@@ -32,14 +34,14 @@ golang_RestApi/
 ├── cmd/
 │   ├── api/main.go              wiring: config, database, router, shutdown
 │   ├── migrate/main.go          menjalankan migrasi SQL
-│   └── seed/main.go             membuat akun owner pertama
+│   └── seed/main.go             membuat akun owner, katalog, dan meja awal
 ├── internal/
 │   ├── apperr/                  error bertipe untuk handler
 │   ├── config/config.go         baca env, validasi
 │   ├── database/                koneksi, pool, ping, close, runner migrasi
 │   ├── dto/                     bentuk request, response, dan tipe uang
 │   ├── handler/                 binding, validasi pesan, handler per resource
-│   ├── middleware/              auth JWT, pembatasan role, batas body
+│   ├── middleware/              auth JWT, role, batas body, header, rate limit
 │   ├── model/                   entitas database
 │   ├── repository/              query database
 │   ├── response/                envelope JSON sukses dan error
@@ -49,12 +51,10 @@ golang_RestApi/
 ├── web/                         frontend kasir React + Vite
 │   ├── src/pages/               satu file per layar
 │   ├── src/components/          layout, panel pesanan, komponen kecil
-│   ├── src/data/                data meja contoh (katalog dari API)
 │   ├── src/lib/                 klien API, tipe, format uang dan waktu
-│   ├── src/store/pos.tsx        sesi, katalog, keranjang, dan struk
+│   ├── src/store/pos.tsx        sesi, katalog, meja, keranjang, dan struk
 │   └── src/styles.css           seluruh tampilan
 ├── migrations/                  file SQL + embed
-├── docs/                        dokumentasi API
 ├── docker-compose.yml
 ├── .env.example
 └── go.mod
@@ -96,8 +96,11 @@ golang_RestApi/
    go run ./cmd/seed
    ```
 
-   Perintah ini aman diulang. Kalau email sudah terdaftar, seed dilewati.
-   Seed juga mengisi kategori dan 12 produk contoh bila katalog masih kosong.
+   Perintah ini aman diulang. Kalau email sudah terdaftar, data lain dilewati;
+   password owner diselaraskan dengan `SEED_OWNER_PASSWORD` bila berbeda.
+   Langkah ini satu-satunya cara memulihkan akun owner, karena tidak ada
+   endpoint ganti password. Seed juga mengisi kategori, 12 produk contoh, dan
+   12 meja bila datanya belum ada. Status meja tidak diubah setelah dibuat.
 
 5. Jalankan server:
 
@@ -141,6 +144,8 @@ Semua endpoint di bawah `/api/v1`, kecuali `/health`.
 | POST   | `/products`             | Owner/Admin        |
 | PUT    | `/products/:id`         | Owner/Admin        |
 | DELETE | `/products/:id`         | Owner/Admin        |
+| GET    | `/tables`               | Authenticated      |
+| PATCH  | `/tables/:id/status`    | Owner/Admin        |
 | POST   | `/sales`                | Authenticated      |
 | GET    | `/sales`                | Authenticated      |
 | GET    | `/sales/:id`            | Authenticated      |
@@ -151,11 +156,21 @@ Catatan perilaku:
 - `DELETE /products/:id` menonaktifkan produk (`is_active=false`), tidak menghapus baris.
 - `DELETE /categories/:id` ditolak `409` kalau masih ada produk di kategori itu.
 - Nama kategori unik tanpa peduli huruf besar/kecil; SKU juga unik.
+- `PATCH /tables/:id/status` hanya menerima `available`, `booked`, `maintenance`, atau `billed`. Status diisi manual dan tidak berubah otomatis saat checkout.
 - Tidak ada kolom stok. `POST /sales` tidak mengecek atau mengurangi stok.
 - `PATCH /users/:id/status` tidak boleh menonaktifkan akun sendiri, dan harus
   selalu tersisa minimal satu owner aktif.
 - `GET /products` menerima `search`, `category_id`, `is_active`, `page`, `limit`.
 - Response daftar memakai bentuk `{"items": [...], "meta": {...}}`.
+
+Contoh ubah status meja:
+
+```powershell
+curl.exe -X PATCH http://127.0.0.1:8080/api/v1/tables/1/status `
+  -H "Authorization: Bearer TOKEN_DARI_LOGIN" `
+  -H "Content-Type: application/json" `
+  -d '{\"status\":\"maintenance\"}'
+```
 
 ### Transaksi
 
@@ -163,7 +178,7 @@ Catatan perilaku:
 
 ```json
 {
-  "table_label": "07",
+  "table_label": "Meja 07",
   "paid_amount": 100000,
   "items": [
     { "product_id": 4, "quantity": 2, "note": "less sugar" },
@@ -226,8 +241,8 @@ Catatan isinya:
   di keranjang hanya untuk tampilan. Setelah sukses, keranjang dikosongkan.
 - Halaman struk menampilkan struk terakhir dan riwayat 10 transaksi terbaru.
   Klik satu baris untuk melihat item dan log transaksi.
-- Data meja masih contoh di `web/src/data/catalog.ts`; backend belum punya
-  tabel meja.
+- Daftar meja diambil dari `GET /tables`. Owner dan admin bisa mengubah status
+  tiap meja langsung dari kartu meja; kasir hanya melihat statusnya.
 - Keranjang disimpan di memori React, bukan `localStorage`. Menekan F5
   mengosongkan keranjang.
 - Pajak, diskon, dan metode selain tunai sengaja tidak ada, sesuai batas MVP
@@ -250,6 +265,17 @@ Aturan yang dipegang sejak awal:
 4. Response ke client lewat `internal/response`, supaya bentuknya konsisten.
 5. Detail error database dicatat di server, tidak dikirim ke client.
 6. Batas ukuran body dipasang di grup `/api/v1`, sebelum handler membaca isinya.
+
+## Keamanan
+
+- Password disimpan sebagai Argon2id dengan salt acak. Login memakai pesan yang sama untuk email tidak terdaftar dan password salah.
+- Token JWT HS256 memeriksa algoritma, issuer, waktu terbit, dan waktu kedaluwarsa. Pengguna dimuat ulang dari database pada setiap request, jadi akun nonaktif langsung ditolak.
+- Login dibatasi 10 percobaan per menit per IP; seluruh `/api/v1` dibatasi 240 request per menit per IP. Kelebihan mengembalikan `429` dan header `Retry-After`.
+- Respons API memakai `Content-Security-Policy: default-src 'none'`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, dan `Cache-Control: no-store`. HSTS hanya aktif saat `APP_ENV=production`.
+- Body request dibatasi 1 MB; server memakai `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`, dan `MaxHeaderBytes`.
+- Tidak ada CORS terbuka. Frontend memakai origin yang sama atau proxy Vite.
+- API hanya memercayai alamat koneksi langsung (`SetTrustedProxies(nil)`), supaya `X-Forwarded-For` tidak bisa dipalsukan untuk melewati rate limit. Kalau API diletakkan di balik reverse proxy, daftarkan alamat proxy itu di `cmd/api/main.go`; tanpa itu semua klien terlihat memakai IP proxy yang sama.
+- Token frontend disimpan di `localStorage`. Ini membuat token terbaca oleh JavaScript jika ada XSS. Untuk produksi, sajikan frontend dengan CSP ketat dan pertimbangkan cookie `HttpOnly` beserta proteksi CSRF sebagai langkah berikutnya.
 
 ## Catatan Windows
 

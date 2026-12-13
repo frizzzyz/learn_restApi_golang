@@ -21,6 +21,7 @@ type UserFilter struct {
 type UserRepository interface {
 	Create(ctx context.Context, user *model.User) error
 	UpdateStatus(ctx context.Context, user *model.User) error
+	UpdatePassword(ctx context.Context, user *model.User) error
 	FindByEmail(ctx context.Context, email string) (*model.User, error)
 	FindByID(ctx context.Context, id uint64) (*model.User, error)
 	FindRoleByName(ctx context.Context, name string) (*model.Role, error)
@@ -45,6 +46,22 @@ func (r *userRepository) UpdateStatus(ctx context.Context, user *model.User) err
 	result := r.db.WithContext(ctx).
 		Model(user).
 		Select("IsActive").
+		Updates(user)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return apperr.NotFound("pengguna tidak ditemukan")
+	}
+	return nil
+}
+
+// UpdatePassword hanya mengubah hash password. Dipakai seed untuk
+// menyelaraskan akun owner dengan SEED_OWNER_PASSWORD tanpa menyentuh kolom lain.
+func (r *userRepository) UpdatePassword(ctx context.Context, user *model.User) error {
+	result := r.db.WithContext(ctx).
+		Model(user).
+		Select("PasswordHash").
 		Updates(user)
 	if result.Error != nil {
 		return result.Error

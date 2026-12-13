@@ -13,6 +13,8 @@ const API_BASE = import.meta.env.VITE_API_BASE ?? "/api/v1";
 const TOKEN_KEY = "pos.token";
 const USER_KEY = "pos.user";
 
+export const SESSION_EXPIRED_EVENT = "pos:session-expired";
+
 export type ApiFieldError = { field: string; message: string };
 
 type Envelope<T> = {
@@ -104,8 +106,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!response.ok || !payload || !payload.success) {
-    if (response.status === 401) {
+    if (response.status === 401 && token) {
       clearSession();
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
     }
     throw new ApiError(
       payload?.message ?? "Permintaan gagal diproses.",

@@ -28,8 +28,8 @@ export function LoginPage() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       nextErrors.email = "Masukkan email yang valid.";
     }
-    if (password.length < 6) {
-      nextErrors.password = "Kata sandi minimal 6 karakter.";
+    if (!password) {
+      nextErrors.password = "Masukkan kata sandi.";
     }
     setErrors(nextErrors);
     setFormError("");
@@ -96,7 +96,7 @@ export function LoginPage() {
               type={showPassword ? "text" : "password"}
               name="password"
               autoComplete="current-password"
-              placeholder="Minimal 6 karakter"
+              placeholder="Kata sandi akun"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               error={errors.password}

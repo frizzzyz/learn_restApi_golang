@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -16,8 +17,9 @@ import (
 	"pos-api/internal/security"
 )
 
-// Seed membuat akun owner pertama dan katalog contoh. Aman dijalankan
-// berulang: data yang sudah ada tidak diubah dan tidak diduplikasi.
+// Seed membuat akun owner pertama, katalog contoh, dan meja awal. Aman
+// dijalankan berulang: data yang sudah ada tidak diduplikasi. Satu pengecualian,
+// password owner diselaraskan dengan SEED_OWNER_PASSWORD bila berbeda.
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
@@ -70,8 +72,7 @@ func seedOwner(ctx context.Context, users repository.UserRepository, name, email
 		return err
 	}
 	if existing != nil {
-		log.Printf("akun %s sudah ada, dilewati", email)
-		return nil
+		return syncOwnerPassword(ctx, users, existing, password)
 	}
 
 	role, err := users.FindRoleByName(ctx, model.RoleOwner)
@@ -96,6 +97,30 @@ func seedOwner(ctx context.Context, users repository.UserRepository, name, email
 		return err
 	}
 	log.Printf("akun owner %s dibuat", email)
+	return nil
+}
+
+// syncOwnerPassword membuat seed tetap berguna saat password di .env diganti:
+// kalau hash tersimpan tidak cocok, hash diperbarui. Data lain tidak disentuh.
+func syncOwnerPassword(ctx context.Context, users repository.UserRepository, existing *model.User, password string) error {
+	match, err := security.VerifyPassword(password, existing.PasswordHash)
+	if err != nil {
+		return fmt.Errorf("periksa password akun %s: %w", existing.Email, err)
+	}
+	if match {
+		log.Printf("akun %s sudah ada, dilewati", existing.Email)
+		return nil
+	}
+
+	hash, err := security.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	existing.PasswordHash = hash
+	if err := users.UpdatePassword(ctx, existing); err != nil {
+		return err
+	}
+	log.Printf("password akun %s diselaraskan dengan .env", existing.Email)
 	return nil
 }
 
